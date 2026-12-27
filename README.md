@@ -89,6 +89,16 @@ Both scripts accept `-Exe` for a custom build and `-Work` for a scratch director
 
 The fixtures do not test physical-volume MFT reads, a live USN journal, a Windows pin confirmation, physical multi-monitor DPI changes or third-party app launches. The sample screenshots above come from the UI check.
 
+### Optional desktop check
+
+To investigate repeated app-list refreshes, run this check in a fresh Windows PowerShell process with a populated Start menu.
+
+```powershell
+powershell.exe -STA -NoProfile -File .\Checks\Test-AppCatalogMemory.ps1 -Exe .\build\ClickNSearch.exe
+```
+
+The check reads registered apps, verifies early cancellation, then measures retained managed memory and elapsed time over repeated scans. It reports aggregate results and never launches a listed app. Keep the list of installed apps stable during the check. For comparisons, use the same machine and Windows account. This test measures application discovery only.
+
 ## Maintain the shared code
 
 `Source/Shared` is a checked-in snapshot. `Source/Sources.psd1` lists the shared modules and standalone adapters. The internal `Clicknwin` namespace is intentional. Building and testing this repository require no other checkout.
