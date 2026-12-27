@@ -1,4 +1,7 @@
 {
+  "File Explorer cannot show this long path. Press Ctrl+C to copy it.": ["Dieser lange Pfad kann im Explorer nicht angezeigt werden. Mit Strg+C kopieren.", "L’Explorateur ne peut pas afficher ce chemin trop long. Appuyez sur Ctrl+C pour le copier.", "El Explorador no puede mostrar esta ruta larga. Pulsa Ctrl+C para copiarla."],
+  "Double-click to launch the app.": ["Zum Starten der App doppelklicken.", "Double-cliquez pour lancer l’application.", "Haz doble clic para abrir la aplicación."],
+  "Double-click to show in File Explorer.": ["Zum Anzeigen im Explorer doppelklicken.", "Double-cliquez pour afficher dans l’Explorateur de fichiers.", "Haz doble clic para mostrar en el Explorador de archivos."],
   "Search actions": ["Suchaktionen","Actions de recherche","Acciones de búsqueda"],
   "All": ["Alle", "Tout", "Todo"],
   "All drives": ["Alle Laufwerke", "Tous les disques", "Todas las unidades"],
@@ -21,7 +24,6 @@
   "Desktop": ["Desktop", "Bureau", "Escritorio"],
   "Desktop shortcut": ["Desktopverknüpfung", "Raccourci sur le bureau", "Acceso en el escritorio"],
   "Documents": ["Dokumente", "Documents", "Documentos"],
-  "Double-click to": ["Doppelklick auf", "Double-cliquez sur", "Haga doble clic en"],
   "Example  ext:pdf;docx  !draft": ["Beispiel ext:pdf;docx !draft", "Exemple ext:pdf;docx !draft", "Ejemplo ext:pdf;docx !draft"],
   "Failed to verify shortcut.": ["Verifizierung der Verknüpfung fehlgeschlagen.", "Impossible de vérifier le raccourci.", "Fallo al verificar el acceso directo."],
   "File type": ["Dateityp", "Type de fichier", "Tipo de archivo"],

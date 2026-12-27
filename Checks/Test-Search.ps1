@@ -144,3 +144,4 @@ try {
 
 Add-Type -Path (Join-Path $PSScriptRoot 'EngineTests.cs')
 [EngineTests]::Run($binary)
+& (Join-Path $PSScriptRoot 'SearchEdges.ps1') -Exe $binary -Work $workPath

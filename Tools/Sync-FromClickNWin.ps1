@@ -24,6 +24,12 @@ foreach ($name in $manifest.Shared) {
 }
 $pending['Theme.xaml'] = $utf8.GetBytes((Read-SearchSource (Join-Path $parent 'Theme.xaml')))
 $pending['Search.ico'] = [IO.File]::ReadAllBytes((Join-Path $parent 'Standalone\Search.ico'))
+$pending['SearchEdges.ps1'] = $utf8.GetBytes((Read-SearchSource (Join-Path $parent 'Checks\SearchEdges.ps1')))
+
+function Get-SearchDestination([string]$name) {
+    if ($name -eq 'SearchEdges.ps1') { return (Join-Path (Split-Path -Parent $source) 'Checks\SearchEdges.ps1') }
+    return (Join-Path $dest $name)
+}
 
 # Keep only translations referenced by Search. The first dictionary is keyed by
 # Russian strings and supplies the English keys used in the second dictionary.
@@ -61,7 +67,7 @@ foreach ($name in 'messages','europe') {
 }
 
 $changes = foreach ($entry in $pending.GetEnumerator()) {
-    $path = Join-Path $dest $entry.Key
+    $path = Get-SearchDestination $entry.Key
     if (![IO.File]::Exists($path) -or
         ![Linq.Enumerable]::SequenceEqual([IO.File]::ReadAllBytes($path), [byte[]]$entry.Value)) {
         $entry.Key
@@ -71,7 +77,7 @@ if ($Check -and $changes) { throw "Shared files differ from checkout: $($changes
 if ($changes) {
     [void][IO.Directory]::CreateDirectory($dest)
     foreach ($name in $changes) {
-        [IO.File]::WriteAllBytes((Join-Path $dest $name), $pending[$name])
+        [IO.File]::WriteAllBytes((Get-SearchDestination $name), $pending[$name])
         Write-Output "Updated $name"
     }
 } else { Write-Output 'Shared files match the selected checkout.' }

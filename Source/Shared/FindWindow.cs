@@ -2,6 +2,8 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -11,6 +13,56 @@ using System.Windows.Interop;
 using System.Windows.Media;
 
 namespace Clicknwin {
+    // Explorer's command line and File.Exists can both reject a valid long
+    // name. Resolve an absolute Shell item on a worker and verify its path
+    // before asking the desktop to reveal it. Some volumes return 8.3 aliases.
+    internal static class FindShell {
+        [DllImport("kernel32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+        static extern uint GetFileAttributesW(string path);
+        [DllImport("kernel32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+        static extern uint GetLongPathNameW(string path,StringBuilder result,uint capacity);
+        [DllImport("kernel32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+        static extern uint GetShortPathNameW(string path,StringBuilder result,uint capacity);
+        [DllImport("shell32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+        static extern int SHParseDisplayName(string name,IntPtr context,out IntPtr item,uint attributes,IntPtr result);
+        [DllImport("shell32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+        static extern bool SHGetPathFromIDListEx(IntPtr item,StringBuilder result,uint capacity,uint flags);
+        [DllImport("shell32.dll",ExactSpelling=true)]
+        static extern int SHOpenFolderAndSelectItems(IntPtr item,uint count,IntPtr children,uint flags);
+        internal static bool Exists(string path){
+            return !String.IsNullOrEmpty(path)&&path.Length>=3&&path[1]==':'&&path[2]=='\\'&&
+                GetFileAttributesW(@"\\?\"+path)!=UInt32.MaxValue;
+        }
+        static IntPtr Parse(string name,string path,StringBuilder buffer){
+            IntPtr item;
+            int hr=SHParseDisplayName(name,IntPtr.Zero,out item,0,IntPtr.Zero);
+            try{
+                if(hr<0||item==IntPtr.Zero||!SHGetPathFromIDListEx(item,buffer,(uint)buffer.Capacity,0))return IntPtr.Zero;
+                string actual=buffer.ToString();
+                if(!String.Equals(actual,path,StringComparison.OrdinalIgnoreCase)){
+                    if(!actual.StartsWith(@"\\?\",StringComparison.Ordinal))actual=@"\\?\"+actual;
+                    uint n=GetLongPathNameW(actual,buffer,(uint)buffer.Capacity);
+                    if(n==0||n>=buffer.Capacity||!String.Equals(buffer.ToString(),@"\\?\"+path,StringComparison.OrdinalIgnoreCase))return IntPtr.Zero;
+                }
+                IntPtr result=item;item=IntPtr.Zero;return result;
+            }finally{if(item!=IntPtr.Zero)Marshal.FreeCoTaskMem(item);}
+        }
+        internal static IntPtr Resolve(string path){
+            if(!Exists(path))return IntPtr.Zero;
+            var buffer=new StringBuilder(32768);
+            var item=Parse(path,path,buffer);
+            if(item!=IntPtr.Zero)return item;
+            uint size=GetShortPathNameW(@"\\?\"+path,buffer,(uint)buffer.Capacity);
+            if(size<=4||size>=buffer.Capacity)return IntPtr.Zero;
+            string alias=buffer.ToString(4,(int)size-4);
+            return alias==path?IntPtr.Zero:Parse(alias,path,buffer);
+        }
+        internal static bool Reveal(IntPtr item){
+            // A zero child count selects the item itself in its parent.
+            return item!=IntPtr.Zero&&SHOpenFolderAndSelectItems(item,0,IntPtr.Zero,0)>=0;
+        }
+    }
+
     internal sealed class FindWindow:Window {
         internal static string DesktopLabel {get{return FindView.DesktopLabel;}}
         internal static string Created {get{return FindView.Created;}}
@@ -94,10 +146,13 @@ namespace Clicknwin {
             var surface=new Border{Child=root};surface.SetResourceReference(Border.BackgroundProperty,"Surface");Content=surface;
             string prompt=L.S("Файл, папка или программа","File, folder or app","搜索文件、文件夹或应用");
             var line=V.Grid(46,-1,34,36,39);line.Height=48;
-            query=new TextBox{FontSize=16,Padding=new Thickness(1,4,0,4),BorderThickness=new Thickness(0),Background=Brushes.Transparent,ToolTip=prompt,MaxLength=512};
+            // Pasted NT paths can exceed MAX_PATH. Keep operators such as
+            // *.pdf and drive letters in path order in a mirrored window.
+            query=new TextBox{FontSize=16,Padding=new Thickness(1,4,0,4),BorderThickness=new Thickness(0),Background=Brushes.Transparent,
+                ToolTip=prompt,MaxLength=32767,FlowDirection=FlowDirection.LeftToRight};
             V.Name(query,"find-query",prompt);V.At(line,query,1);
             var loupe=SpaceArt.Icon("search",23);loupe.IsHitTestVisible=false;V.At(line,loupe);
-            intro=One(prompt,16,"Muted");intro.Margin=new Thickness(10,0,0,0);intro.IsHitTestVisible=false;V.At(line,intro,1);
+            intro=One(prompt,16,"Muted");intro.FlowDirection=query.FlowDirection;intro.Padding=new Thickness(10,0,0,0);intro.IsHitTestVisible=false;V.At(line,intro,1);
             var clear=V.IconButton("\uE711",L.S("Очистить запрос","Clear query","清除搜索内容"),()=>{query.Clear();query.Focus();});
             clear.Visibility=Visibility.Hidden;V.At(line,clear,2);
             query.TextChanged+=(s,e)=>{
@@ -454,8 +509,8 @@ namespace Clicknwin {
             else if(building==null&&info.Text.StartsWith(AppsLabel+" · "))Summary();
             bool useApps=appsOnly||kind==0&&folder==null&&term.Length>0&&term.IndexOfAny(new[]{'*','?','\\',':','/'})<0;
             var words=useApps?FindIndex.Terms(term):null;
-            var appMatches=useApps?programs.Where(p=>words.All(t=>t.Length>1&&t[0]=='!'?
-                    p.Name.IndexOf(t.Substring(1),StringComparison.CurrentCultureIgnoreCase)<0:p.Name.IndexOf(t,StringComparison.CurrentCultureIgnoreCase)>=0))
+            var appMatches=useApps?programs.Where(p=>words.All(t=>
+                    (p.Name.IndexOf(t.Text,StringComparison.CurrentCultureIgnoreCase)>=0)!=t.Exclude))
                 .OrderByDescending(p=>p.Name.Equals(term,StringComparison.CurrentCultureIgnoreCase)).ThenByDescending(p=>p.Name.StartsWith(term,StringComparison.CurrentCultureIgnoreCase)).ToList():new List<FindIndex.Hit>();
             if(sources.Count==0&&!appsOnly&&appMatches.Count==0){
                 empty.Text=building==null?warning??L.S("Нет доступных дисков","No drives available","没有可用驱动器"):
@@ -506,11 +561,19 @@ namespace Clicknwin {
             catch(Exception e){if(searching==task&&!closed)Message(e.GetBaseException().Message);}
             finally{if(searching==task)searching=null;task.Dispose();}
         }
-        void Action(FindIndex.Hit hit,bool copy){
+        async void Action(FindIndex.Hit hit,bool copy){
             try{
                 if(copy){Clipboard.SetText(hit.Path);Message(L.S("Путь скопирован","Path copied","已复制路径"));return;}
                 if(hit.App){FindApps.Launch(hit);return;}
-                if(!File.Exists(hit.Path)&&!Directory.Exists(hit.Path))throw new IOException(L.S("Объект недоступен. Обновите список клавишей F5.","Item unavailable. Press F5 to refresh.","项目不可用。按 F5 刷新。"));
+                if(!FindShell.Exists(hit.Path))throw new IOException(L.S("Объект недоступен. Обновите список клавишей F5.","Item unavailable. Press F5 to refresh.","项目不可用。按 F5 刷新。"));
+                if(hit.Path.Length>=260){
+                    var item=await Task.Run(()=>FindShell.Resolve(hit.Path));
+                    try{
+                        if(!closed&&!FindShell.Reveal(item))
+                            Message(L.S("Проводник не может показать этот длинный путь. Нажмите Ctrl+C, чтобы скопировать его.","File Explorer cannot show this long path. Press Ctrl+C to copy it.","文件资源管理器无法显示此长路径。按 Ctrl+C 复制路径。"));
+                    }finally{if(item!=IntPtr.Zero)Marshal.FreeCoTaskMem(item);}
+                    return;
+                }
                 Platform.Open(Path.Combine(Platform.Win,"explorer.exe"),"/select,"+Platform.Quote(hit.Path));
             }catch(Exception e){Message(e.GetBaseException().Message);}
         }
@@ -539,13 +602,18 @@ namespace Clicknwin {
                         dir=dir.Substring(hit.Root.LastIndexOf('\\')+1);
                     if(dir.Length>46){
                         int cut=dir.IndexOf('\\',dir.Length-42);
-                        dir=dir.Substring(0,Math.Min(3,dir.Length))+"…\\"+dir.Substring(cut>=0?cut+1:dir.Length-39);
+                        int tail=cut>=0?cut+1:dir.Length-39;
+                        if(Char.IsSurrogatePair(dir,tail-1))tail--;
+                        dir=dir.Substring(0,Char.IsSurrogatePair(dir,2)?4:3)+"…\\"+dir.Substring(tail);
                     }
                     var pathLabel=One(dir,12,"Muted");pathLabel.Margin=V.M(2,0);
                     var body=V.Stack(One(hit.Name,14,"Ink",true),pathLabel);
                     var open=V.Flat(body,()=>{var view=OwnerView();if(view==null)return;var list=ItemsControl.ContainerFromElement(view.results,this) as ListBoxItem;if(list!=null)list.IsSelected=true;},hit.Name);
                     open.MouseDoubleClick+=(sender,a)=>{if(a.ChangedButton==MouseButton.Left){a.Handled=true;Act(hit,false);}};
-                    open.ToolTip=hit.Path+"\n"+L.S("Двойной щелчок — ","Double-click to ","双击以")+verb;V.At(row,open,1);
+                    open.ToolTip=hit.Path+"\n"+(hit.App?
+                        L.S("Дважды щёлкните, чтобы запустить приложение.","Double-click to launch the app.","双击启动应用。"):
+                        L.S("Дважды щёлкните, чтобы показать в Проводнике.","Double-click to show in File Explorer.","双击在文件资源管理器中显示。"));
+                    V.At(row,open,1);
                     var bytes=One(hit.App?LaunchText:hit.Folder?"":Platform.Size(hit.Size),12,"Muted");bytes.HorizontalAlignment=HorizontalAlignment.Right;bytes.Margin=new Thickness(0,0,10,0);if(hit.App){
                         var go=V.Btn(LaunchText,()=>Act(hit,false));go.FontSize=12;go.Padding=new Thickness(4);go.MinHeight=26;go.ToolTip=LaunchText+" · "+hit.Name;
                         V.At(row,go,2);

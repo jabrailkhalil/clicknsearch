@@ -43,6 +43,9 @@ namespace Clicknwin {
                     try{
                         item=items.Item(i);
                         if(item!=null&&(string)item.Name==hit.Name&&(string)item.Path==hit.Path){
+                            string id=(string)item.ExtendedProperty("System.AppUserModel.ID");
+                            if(String.IsNullOrEmpty(id))id=hit.Path;
+                            if(!String.Equals(id,hit.AppId,StringComparison.OrdinalIgnoreCase))continue;
                             item.InvokeVerb();return;
                         }
                     }finally{Release(item);}

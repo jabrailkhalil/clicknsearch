@@ -188,6 +188,7 @@ try {
         $more = Find-Node $view 'find-more'
         $q = Find-Node $view 'find-query'
         $results = Find-Node $view 'find-results'
+        if ($q.MaxLength -lt 32767 -or $q.FlowDirection -ne 'LeftToRight') { throw 'Long or mirrored file query.' }
         if (!$more -or !(Find-Node $view 'find-shortcut') -or !(Find-Node $view 'find-pin')) { throw 'Missing shortcut actions.' }
         $q.Text = '*.pdf'
         Wait-Search

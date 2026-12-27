@@ -34,6 +34,8 @@ The script uses the .NET Framework compiler, WPF and Windows metadata installed 
 | `report budget` | Names containing both words, in any order |
 | `"annual report" !draft` | The phrase “annual report” with draft names excluded |
 | `*.pdf` | Files ending in `.pdf`, including uppercase variants |
+| `"!test.iso"` | Names containing the literal text `!test.iso`, including the exclamation mark |
+| `photo-?.jpg` | One Unicode code point, such as the rocket in `photo-🚀.jpg` |
 | `photo-??.jpg` | Names with exactly two characters between `photo-` and `.jpg` |
 | `ext:docx;pdf !archive` | Word documents and PDFs whose names omit “archive” |
 | `Design\20??\*.png` | PNG files under a matching year folder inside Design |
