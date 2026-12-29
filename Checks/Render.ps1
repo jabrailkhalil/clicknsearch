@@ -198,6 +198,11 @@ try {
         Wait-Frame
         $menu = $more.ContextMenu
         if (!$menu.IsOpen) { throw 'Menu did not open.' }
+        foreach ($action in 'find-desktop-action','find-pin-action','find-menu-open','find-menu-copy') {
+            if (!($menu.Items | Where-Object { [Windows.Automation.AutomationProperties]::GetAutomationId($_) -eq $action })) {
+                throw "Missing menu action $action"
+            }
+        }
         Save-View $menu "$lang-menu.png"
         $from = $menu.PointToScreen([Windows.Point]::new(0,0))
         $to = $menu.PointToScreen([Windows.Point]::new($menu.ActualWidth,$menu.ActualHeight))
@@ -211,6 +216,24 @@ try {
         if ($lang -eq 'en') {
             Test-Taskbar
             Test-Session
+            $pin = Find-Node $view 'find-pin'
+            Invoke-Click $pin
+            if (!$window.Topmost) { throw 'Keep on top did not activate.' }
+            Invoke-Click $pin
+            if ($window.Topmost) { throw 'Keep on top did not deactivate.' }
+            $filters = Find-Node $view 'find-filters'
+            Invoke-Click $filters
+            Wait-Frame
+            Wait-Frame
+            if ((Find-Node $view 'find-kind-1').IsVisible -or $results.Items.Count -ne 3) {
+                throw 'Compact mode lost the results or kept the toolbar visible.'
+            }
+            Save-View $view 'en-compact.png'
+            Invoke-Click $filters
+            Wait-Frame
+            Wait-Frame
+            if (!(Find-Node $view 'find-kind-1').IsVisible) { throw 'Filters did not return.' }
+            Write-Result 'PASS compact mode, filters and keep on top'
             Send-TestKey Down
             if ($results.SelectedIndex -ne 1) { throw 'Down key did not move selection.' }
             Send-TestKey Up
@@ -223,6 +246,9 @@ try {
             Save-View $view 'en-light.png'
             Send-TestKey Escape
             if ($q.Text.Length -ne 0 -or !$window.IsVisible) { throw 'Escape did not clear the query.' }
+            Invoke-Click (Find-Node $view 'find-kind-1')
+            Wait-Search
+            if (!(Find-Node $view 'find-example-pdf').IsVisible) { throw 'Missing file type examples.' }
             Invoke-Click (Find-Node $view 'find-example-pdf')
             Wait-Search
             if ($results.Items.Count -ne 3 -or $q.Text -ne '*.pdf') { throw 'PDF quick filter failed.' }

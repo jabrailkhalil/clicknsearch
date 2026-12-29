@@ -2,7 +2,7 @@ name: Windows checks
 
 on:
   push:
-    branches: [main]
+    branches: [main, macos]
   pull_request:
   workflow_dispatch:
 
@@ -16,7 +16,7 @@ concurrency:
 jobs:
   verify:
     runs-on: windows-2022
-    timeout-minutes: 10
+    timeout-minutes: 15
     defaults:
       run:
         shell: powershell
@@ -25,7 +25,75 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Build Click’n’Search
-        run: .\Build.ps1
-      - name: Check file search, cancellation, live changes and NTFS fixtures
-        run: .\Checks\Test-Search.ps1
+      - name: Build and verify Windows x64 metadata
+        run: |
+          if ('${{ runner.environment }}' -ne 'github-hosted') { throw 'Use an ephemeral GitHub-hosted runner.' }
+          .\Build.ps1
+          $exe = (Resolve-Path .\build\ClickNSearch.exe).Path
+          $id = [Reflection.AssemblyName]::GetAssemblyName($exe)
+          $manifest = [xml](Get-Content -LiteralPath .\Source\app.manifest -Raw)
+          if ($id.ProcessorArchitecture -ne 'Amd64' -or
+              $id.Version.ToString() -cne $manifest.assembly.assemblyIdentity.version) {
+            throw 'Unexpected architecture or manifest version.'
+          }
+          Write-Output ("Testing {0} {1} x64" -f $id.Name, $id.Version)
+      - name: Apply temporary preview signature
+        if: github.ref == 'refs/heads/macos' && github.event_name != 'pull_request'
+        id: preview
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          $exe = (Resolve-Path .\build\ClickNSearch.exe).Path
+          .\Tools\SignPreview.ps1 -Product 'clicknsearch' -Path $exe
+          "digest=$((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash)" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+      - name: Test live search, cancellation, long paths and NTFS fixtures
+        run: .\Checks\Test-Search.ps1 -Exe .\build\ClickNSearch.exe
+      - name: Check repeated app discovery and cancellation
+        run: .\Checks\Test-AppCatalogMemory.ps1 -Exe .\build\ClickNSearch.exe -Rounds 6
+      - name: Exercise WPF on a private desktop
+        run: .\Checks\Test-UI.ps1 -Exe .\build\ClickNSearch.exe -Work "$env:RUNNER_TEMP\SearchUI"
+      - name: Package the exact tested executable and verify ZIP contents
+        if: steps.preview.outcome == 'success'
+        env:
+          EXPECTED: ${{ steps.preview.outputs.digest }}
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          function Read-StreamDigest([IO.Stream]$stream) {
+            $sha = [Security.Cryptography.SHA256]::Create()
+            try { [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','') }
+            finally { $sha.Dispose() }
+          }
+          $exe = Get-Item -LiteralPath .\build\ClickNSearch.exe
+          $out = New-Item -ItemType Directory -Path .\dist
+          $name = 'ClickNSearch-windows-x64.zip'
+          $zip = Join-Path $out.FullName $name
+          Compress-Archive -LiteralPath $exe.FullName -DestinationPath $zip
+          $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+          try {
+            if ($archive.Entries.Count -ne 1 -or $archive.Entries[0].FullName -cne $exe.Name) {
+              throw 'The preview must contain exactly one executable.'
+            }
+            $stream = $archive.Entries[0].Open()
+            try { $actual = Read-StreamDigest $stream }
+            finally { $stream.Dispose() }
+            if ($actual -cne $env:EXPECTED) { throw 'The executable changed after signing.' }
+          } finally { $archive.Dispose() }
+          $stream = [IO.File]::OpenRead($zip)
+          try { $digest = (Read-StreamDigest $stream).ToLowerInvariant() }
+          finally { $stream.Dispose() }
+          [IO.File]::WriteAllText("$zip.sha256", "$digest  $name" + [char]10, [Text.Encoding]::ASCII)
+          Write-Output "ZIP SHA256 $digest"
+      - name: Save preview and checksum
+        if: steps.preview.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClickNSearch-windows-x64
+          path: dist/
+          compression-level: 0
+          if-no-files-found: error
+      - name: Save fixture screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClickNSearch-windows-x64-ui
+          path: '${{ runner.temp }}/SearchUI/*/*.png'
+          if-no-files-found: error

@@ -9,8 +9,7 @@ using System.Windows;
 namespace Clicknwin {
     internal static class FindLink {
         const string Switch="--find";
-        // A running copy of Search can also be activated by the Click’n’Win hotkey.
-        // Relaunch the same executable even if the suite is installed alongside it.
+        // Keep the standalone taskbar identity and always relaunch this executable.
         const string Identity="ClicknWin.Tools.FileSearch";
         internal static string Target {get{return typeof(Program).Assembly.Location;}}
         [DllImport("shell32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
@@ -82,7 +81,15 @@ namespace Clicknwin {
             }catch(Exception){return null;} // Unavailable on some unpackaged or older Windows builds.
         }
         internal sealed class Session:IDisposable {
-            static readonly string Channel=@"Local\ClickNWin.Find."+System.Security.Principal.WindowsIdentity.GetCurrent().User.Value;
+            // Match the suite's activation protocol only within this folder.
+            static string ChannelFor(string directory){
+                string path=Path.GetFullPath(directory).TrimEnd('\\').ToUpperInvariant();
+                using(var hash=System.Security.Cryptography.SHA256.Create()){
+                    string key=BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(path)),0,16).Replace("-","");
+                    return @"Local\ClickNWin.Find."+System.Security.Principal.WindowsIdentity.GetCurrent().User.Value+"."+key;
+                }
+            }
+            static readonly string Channel=ChannelFor(Platform.AppDir);
             readonly EventWaitHandle signal,request;
             readonly RegisteredWaitHandle listener;
             bool disposed;

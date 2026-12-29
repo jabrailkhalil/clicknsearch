@@ -10,6 +10,9 @@ using Microsoft.Win32;
 
 namespace Clicknwin {
     internal static class Platform {
+        internal static class Windows {
+            internal static readonly bool IsWindows11=Environment.OSVersion.Version.Build>=22000;
+        }
         internal const string Personalize = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
         internal static readonly string Win = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         internal static readonly string AppDir=Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
